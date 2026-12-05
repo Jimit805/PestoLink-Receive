@@ -15,7 +15,8 @@
 
 float sine = 0;
 float ramp = 0;
-int counter = 0;
+int counter = 0;          // seconds since start, or since "Reset counter" was pressed
+uint32_t counterStartMs = 0;
 bool blink = false;
 float updateMicros = 0;
 bool enabled = false;   // PestoLink.isEnabled(): the website's Enable button + heartbeat
@@ -41,7 +42,10 @@ void setup() {
   Dash.tune("kP", &kP, 0, 1, 0.001).group("Tuning");
   Dash.choice("Auto", &autoMode, {"None", "2 Piece", "Center"}).group("Tuning").disabledOnly();
   Dash.toggle("Field centric", &fieldCentric).group("Tuning");
-  Dash.button("Reset counter", [] { counter = 0; }).group("Tuning");
+  Dash.button("Reset counter", [] {
+    counterStartMs = millis();
+    Serial.println("[dash] button: Reset counter");
+  }).group("Tuning");
 }
 
 void loop() {
@@ -49,7 +53,7 @@ void loop() {
   sine = sinf(2 * PI * now / 1000.0f);          // 1 Hz
   ramp = (now % 4000) / 4000.0f;                // 0 -> 1 every 4 s
   blink = (now / 500) % 2;
-  counter = now / 1000;
+  counter = (now - counterStartMs) / 1000;
   // A real robot would drive while enabled and call NoU3.stopMotors() every loop while not.
   bool nowEnabled = PestoLink.isEnabled();
   if (nowEnabled != enabled) {
@@ -63,6 +67,18 @@ void loop() {
   uint32_t t0 = micros();
   Dash.update();                                // call this every loop
   updateMicros = micros() - t0;
+
+  // Log every change the website makes, the moment Dash.update() applies it.
+  static float lastKP = kP;
+  static int lastAuto = autoMode;
+  static bool lastFC = fieldCentric;
+  if (kP != lastKP || autoMode != lastAuto || fieldCentric != lastFC) {
+    Serial.printf("[dash] %lu ms: SET kP=%.3f auto=%d fieldCentric=%d (enabled=%d)\n", (unsigned long)now, kP,
+                  autoMode, (int)fieldCentric, (int)enabled);
+    lastKP = kP;
+    lastAuto = autoMode;
+    lastFC = fieldCentric;
+  }
 
   static uint32_t lastPrint = 0;
   static uint32_t worstMicros = 0;
