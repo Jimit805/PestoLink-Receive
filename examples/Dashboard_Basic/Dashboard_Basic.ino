@@ -71,8 +71,9 @@ void loop() {
   if (updateMicros > worstMicros) worstMicros = updateMicros;
   if (now - lastPrint >= 2000) {
     PestoDash::Stats st = Dash.takeStats();
-    Serial.printf("[dash] enabled=%d loops/s=%lu payload=%u sent=%lu dropped=%lu update_us_worst=%lu | "
+    Serial.printf("[dash] kP=%.3f auto=%d fieldCentric=%d counter=%d | enabled=%d loops/s=%lu payload=%u sent=%lu dropped=%lu update_us_worst=%lu | "
                   "writes=%lu write_us_max=%lu write_ms_total=%lu radio_wait_us_max=%lu timeouts=%lu\n",
+                  kP, autoMode, (int)fieldCentric, counter,
                   (int)enabled, (unsigned long)(loops * 1000 / (now - lastPrint)), Dash.linkPayload(),
                   (unsigned long)Dash.sentCount(), (unsigned long)Dash.droppedCount(),
                   (unsigned long)worstMicros, (unsigned long)st.writes, (unsigned long)st.writeMicrosMax,
