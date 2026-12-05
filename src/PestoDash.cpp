@@ -278,6 +278,13 @@ bool heartbeatEnabled() {
   return on;
 }
 
+uint32_t heartbeatAgeMs() {
+  portENTER_CRITICAL(&dashMux);
+  uint32_t age = heartbeat.received ? millis() - heartbeat.atMs : 0xFFFFFFFFu;
+  portEXIT_CRITICAL(&dashMux);
+  return age;
+}
+
 uint8_t heartbeatCounter() {
   portENTER_CRITICAL(&dashMux);
   uint8_t c = heartbeat.counter;
@@ -758,6 +765,7 @@ void PestoDash::maybeSendStatus(uint32_t now) {
 uint16_t PestoDash::linkPayload() const { return linkPayloadBytes; }
 uint32_t PestoDash::droppedCount() const { return droppedTotal; }
 uint32_t PestoDash::sentCount() const { return sentTotal; }
+uint32_t PestoDash::msSinceHeartbeat() const { return PestoDashLink::heartbeatAgeMs(); }
 
 void PestoDash::setMaxMessagesPerSecond(uint16_t perSecond) {
   maxMsgsPerSec = perSecond < 1 ? 1 : perSecond;

@@ -49,7 +49,14 @@ void loop() {
   blink = (now / 500) % 2;
   counter = now / 1000;
   // A real robot would drive while enabled and call NoU3.stopMotors() every loop while not.
-  enabled = PestoLink.isEnabled();
+  bool nowEnabled = PestoLink.isEnabled();
+  if (nowEnabled != enabled) {
+    // Logged at once (not every 2 s), with how old the last heartbeat was at that moment.
+    Serial.printf("[dash] %lu ms: %s (last heartbeat %lu ms ago, connected=%d)\n", (unsigned long)now,
+                  nowEnabled ? "ENABLED" : "DISABLED", (unsigned long)Dash.msSinceHeartbeat(),
+                  (int)PestoLink.isConnected());
+  }
+  enabled = nowEnabled;
 
   uint32_t t0 = micros();
   Dash.update();                                // call this every loop

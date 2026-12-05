@@ -33,6 +33,9 @@ uint8_t radioMaxPackets();
 // said "enabled" and arrived at most 500 ms ago. Safe to call from any task.
 bool heartbeatEnabled();
 
+// Milliseconds since the latest CONTROL arrived (0xFFFFFFFF if none on this connection).
+uint32_t heartbeatAgeMs();
+
 // Counter from the latest CONTROL (echoed in STATUS for round-trip timing).
 uint8_t heartbeatCounter();
 

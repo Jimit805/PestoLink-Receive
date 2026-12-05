@@ -31,6 +31,7 @@ int main() {
   // Starts disabled, even right after boot (millis() near 0).
   {
     State s;
+    CHECK(!s.received);
     CHECK(!s.enabledAt(0));
     CHECK(!s.enabledAt(100));
   }
@@ -83,6 +84,8 @@ int main() {
     control(s, 1, 1, 1000);
     s.reset();
     CHECK(!s.enabledAt(1000));
+    CHECK(!s.enabledAt(1001));
+    CHECK(s.received && s.atMs == 1000);   // timing kept for diagnostics
   }
   // millis() wrapping past 2^32 (after ~49.7 days) doesn't break the timeout.
   {

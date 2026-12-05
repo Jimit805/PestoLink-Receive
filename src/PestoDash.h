@@ -108,6 +108,7 @@ class PestoDash {
   uint16_t linkPayload() const;   // bytes per notification on this connection (MTU - 3)
   uint32_t droppedCount() const;  // DATA messages dropped because the send queue was full
   uint32_t sentCount() const;     // Dash Out messages sent since boot
+  uint32_t msSinceHeartbeat() const; // since the website's last enable heartbeat (0xFFFFFFFF = none yet)
 
   // Bluetooth timing since the last call (then reset): how long PestoLink's writes blocked.
   struct Stats {
