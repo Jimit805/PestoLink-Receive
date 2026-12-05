@@ -1,16 +1,9 @@
-#pragma once
+// Implementation of PestoLink-Receive. See PestoLink-Receive.h for the interface.
 
-#include "Arduino.h"
-#include <inttypes.h>
-#include <ArduinoBLE.h>
+#include "PestoLink-Receive.h"
 #if __has_include("esp32-hal-bt-mem.h")
 #include "esp32-hal-bt-mem.h"
 #endif
-#include "Keys.h"
-
-#define TERMINAL_CHAR_LENGTH 64
-#define TERMINAL_CTRL_LENGTH 1
-#define TERMINAL_RESULT_LENGTH (TERMINAL_CHAR_LENGTH + TERMINAL_CTRL_LENGTH)
 
 BLEService ServicePestoBle("27df26c5-83f4-4964-bae0-d7b7cb0a1f54");
 BLECharacteristic CharacteristicGamepad("452af57e-ad27-422c-88ae-76805ea641a9", BLEWriteWithoutResponse, 18, true);
@@ -20,37 +13,6 @@ BLECharacteristic CharacteristicTerminal("433ec275-a494-40ab-98c2-4785a19bf830",
 char terminalText[TERMINAL_CHAR_LENGTH];
 uint8_t telemetryPacket[12];
 portMUX_TYPE telemetryMux = portMUX_INITIALIZER_UNLOCKED;
-
-void taskUpdatePestoLink(void* pvParameters);
-
-class PestoLinkParser {
-  public:
-    bool begin(const char *localName);
-    [[deprecated("use isConnected() instead. This function will be removed soon!")]] bool update(){return _isConnected;};
-    bool isConnected(){return _isConnected;};
-
-    float getAxis(uint8_t axis_num);
-    uint8_t getRawAxis(uint8_t axis_num);
-    bool buttonHeld(uint8_t button_num);
-    bool keyHeld(Key key);
-
-    void printBatteryVoltage(float batteryVoltage);
-    void printTelemetry(const char *telemetry, const char *hexCode = "0x808080");
-
-    void rumble();
-    void clearTerminal();
-    void printTerminal(const char *text);
-    void printfTerminal(const char *format, ...);
-    void setTerminalPeriod(uint32_t period){_TerminalPeriodMs = period;};
-
-  private:
-    volatile bool _isConnected;
-    uint32_t _TerminalPeriodMs;
-    uint32_t _lastTerminalMs;
-    TaskHandle_t _taskHandle;
-
-    friend void taskUpdatePestoLink(void* pvParameters);
-};
 
 PestoLinkParser PestoLink;
 
