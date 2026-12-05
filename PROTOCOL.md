@@ -249,7 +249,20 @@ Every Dash In message is ≤ 20 bytes.
 - Every SET / PRESS / SAVE / CLEAR_SAVED gets exactly one ACK. The robot never drops an ACK:
   if its priority send queue is full, it leaves the remaining commands in its inbox until the
   next `Dash.update()`.
-- Until save-to-flash exists (HELLO flag bit 0 = 0), SAVE and CLEAR_SAVED get REJECTED_INVALID.
+- **SAVE** stores every tunable's current value in flash (Preferences namespace `pestodash`,
+  key `values`), tagged with the running program's ID (ELF SHA-256) and the unix time from the
+  message. Values are stored under the C++ name from `DASH_TUNE` if there is one, else the
+  display name. ACK OK → STATUS says "saved values" with that time. ACK FAILED if flash
+  couldn't be written. SAVE is allowed while enabled (writing flash pauses `loop()` briefly).
+- **CLEAR_SAVED** erases the saved values. The values running right now do **not** change;
+  the next reboot runs the code values. STATUS goes back to "code values".
+- **On boot** (first `Dash.update()`): if the saved values came from this same program, each
+  one is matched by name and loaded with the same checks as a SET (clamped to the current
+  min/max; NaN, a dropdown index that no longer exists, or a different value type is skipped),
+  and STATUS says "saved values". If a different program saved them (a new upload), they are
+  erased and the code values run.
+- A robot whose HELLO flag bit 0 is 0 (older library) answers SAVE / CLEAR_SAVED with
+  REJECTED_INVALID.
 - **CONTROL** is the enable heartbeat (PRD §7). The robot counts as enabled only if: connected,
   **and** the latest CONTROL has enable = 1, **and** a CONTROL arrived within the last 500 ms.
   Only the exact value `1` means enable; any other value counts as disabled (fail safe).

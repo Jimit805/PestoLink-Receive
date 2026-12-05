@@ -86,6 +86,18 @@ inline Decision decideSet(bool entryExists, const Target& t, const uint8_t value
   return d;
 }
 
+// A saved value being loaded on boot (PRD §8): the same checks as a SET from the website
+// (clamped to the current min/max; NaN or a dropdown index that no longer exists is skipped),
+// but never refused for being enabled. A value saved as a different type is skipped too.
+// Returns true and fills `out` if the value should be written.
+inline bool decideLoad(const Target& t, uint8_t savedType, const uint8_t saved[4], uint8_t out[4]) {
+  if (savedType != t.valueType) return false;
+  const Decision d = decideSet(true, t, saved, false);
+  if (!d.write) return false;
+  memcpy(out, d.raw, 4);
+  return true;
+}
+
 // PRESS on a BUTTON: OK (run the callback), REJECTED_ENABLED or REJECTED_INVALID.
 inline uint8_t decidePress(bool entryExists, uint8_t kind, uint8_t flags, bool hasCallback, bool robotEnabled) {
   if (!entryExists || kind != KIND_BUTTON || !hasCallback) return STATUS_REJECTED_INVALID;

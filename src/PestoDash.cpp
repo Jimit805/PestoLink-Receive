@@ -10,6 +10,9 @@
 #include "PestoDashLink.h"
 #include "PestoDashHeartbeat.h"
 #include "PestoDashApply.h"
+#include "PestoDashSave.h"
+#include <Preferences.h>
+#include <esp_app_desc.h>   // esp_app_get_description(): the running program's ELF SHA-256
 #include "PestoLink-Receive.h"   // PestoLink.isEnabled() for STATUS
 #include <ArduinoBLE.h>
 #include <utility/ATT.h>   // ArduinoBLE internals: per-connection MTU
@@ -599,6 +602,13 @@ void PestoDash::resetLinkState() {
 void PestoDash::update() {
   const uint32_t now = millis();
 
+  // First update(): every entry is registered by now (setup() has finished), so this is
+  // the moment to put back values saved by this same program (PRD §8).
+  if (!_savedLoaded) {
+    _savedLoaded = true;
+    loadSaved();
+  }
+
   // How often update() runs, reported in STATUS (0 = robot code isn't calling it).
   _rateCount++;
   if (now - _rateWindowStart >= 1000) {
@@ -659,12 +669,17 @@ void PestoDash::handleIncoming(const uint8_t* d, uint8_t len) {
     case MSG_PRESS:
       if (len >= 4) applyPress(d[2], d[3]);
       break;
-    case MSG_SAVE:
-    case MSG_CLEAR_SAVED: {
-      // Save-to-flash arrives in Phase 3 (HELLO says it's not supported yet). Answer anyway,
-      // so a website that sends it doesn't wait for a reply that never comes.
+    case MSG_SAVE: {
       static const uint8_t zero[4] = {0};
-      if (len >= 3) sendAck(d[2], ROBOT_ENTRY_ID, STATUS_REJECTED_INVALID, zero);
+      if (len >= 7) {
+        uint32_t unixTime = (uint32_t)d[3] | (uint32_t)d[4] << 8 | (uint32_t)d[5] << 16 | (uint32_t)d[6] << 24;
+        sendAck(d[2], ROBOT_ENTRY_ID, saveToFlash(unixTime), zero);
+      }
+      break;
+    }
+    case MSG_CLEAR_SAVED: {
+      static const uint8_t zero[4] = {0};
+      if (len >= 3) sendAck(d[2], ROBOT_ENTRY_ID, clearSaved(), zero);
       break;
     }
     default:
@@ -678,16 +693,7 @@ void PestoDash::handleIncoming(const uint8_t* d, uint8_t len) {
 void PestoDash::applySet(uint8_t requestId, uint8_t id, const uint8_t value[4]) {
   const bool exists = id < _count;
   PestoDashApply::Target t = {};
-  if (exists) {
-    const DashEntry& e = _entries[id];
-    t.kind = e.kind;
-    t.valueType = e.valueType;
-    t.flags = e.flags;
-    t.optionCount = e.optionCount;
-    t.hasVariable = e.ptr != nullptr;
-    memcpy(t.minRaw, e.minRaw, 4);
-    memcpy(t.maxRaw, e.maxRaw, 4);
-  }
+  if (exists) t = targetOf(_entries[id], _entries[id].ptr != nullptr);
   const PestoDashApply::Decision d = PestoDashApply::decideSet(exists, t, value, PestoLink.isEnabled());
   uint8_t applied[4] = {0};
   if (exists) {
@@ -707,6 +713,112 @@ void PestoDash::applyPress(uint8_t requestId, uint8_t id) {
   if (status == STATUS_OK) e->callback();
   static const uint8_t zero[4] = {0};
   sendAck(requestId, id, status, zero);
+}
+
+// ---- Save to flash (PRD §8) ---------------------------------------------------------------
+//
+// One record set in Preferences namespace "pestodash", key "values" (layout in PestoDashSave.h).
+// It is tagged with the running program's ELF SHA-256, so a new upload never runs old values.
+
+static const char* const NVS_NAMESPACE = "pestodash";
+static const char* const NVS_KEY = "values";
+
+PestoDashApply::Target PestoDash::targetOf(const DashEntry& e, bool hasVariable) {
+  PestoDashApply::Target t = {};
+  t.kind = e.kind;
+  t.valueType = e.valueType;
+  t.flags = e.flags;
+  t.optionCount = e.optionCount;
+  t.hasVariable = hasVariable;
+  memcpy(t.minRaw, e.minRaw, 4);
+  memcpy(t.maxRaw, e.maxRaw, 4);
+  return t;
+}
+
+static const uint8_t* programId() { return esp_app_get_description()->app_elf_sha256; }
+
+// The name a value is saved under: the C++ name from DASH_TUNE if there is one, else the label.
+const char* PestoDash::saveName(const DashEntry& e) { return *e.varNameText ? e.varNameText : e.name; }
+
+bool PestoDash::isSaveable(const DashEntry& e) const {
+  return PestoDashApply::isTunable(e.kind) && e.ptr != nullptr && PestoDashSave::recordSize(saveName(e)) != 0;
+}
+
+void PestoDash::loadSaved() {
+  Preferences prefs;
+  if (!prefs.begin(NVS_NAMESPACE, false)) return;
+  size_t len = prefs.isKey(NVS_KEY) ? prefs.getBytesLength(NVS_KEY) : 0;
+  if (len == 0) {
+    prefs.end();
+    return;
+  }
+  uint8_t* buf = (uint8_t*)malloc(len);
+  if (!buf) {
+    prefs.end();
+    return;
+  }
+  len = prefs.getBytes(NVS_KEY, buf, len);
+  PestoDashSave::Reader r(buf, len);
+  if (!r.sameProgram(programId())) {
+    // A different program saved these (new upload), or they're damaged: code values win,
+    // and the old ones are erased so they can never come back.
+    prefs.remove(NVS_KEY);
+  } else {
+    for (uint8_t i = 0; i < _count; i++) {
+      DashEntry& e = _entries[i];
+      if (!isSaveable(e)) continue;
+      uint8_t savedType, saved[4], value[4];
+      if (r.find(saveName(e), savedType, saved) && PestoDashApply::decideLoad(targetOf(e, true), savedType, saved, value)) {
+        writeRaw(e, value);
+      }
+    }
+    _valuesSource = VALUES_SOURCE_SAVED;
+    _savedTime = r.savedTime();
+  }
+  free(buf);
+  prefs.end();
+}
+
+uint8_t PestoDash::saveToFlash(uint32_t unixTime) {
+  size_t need = PestoDashSave::HEADER_LEN;
+  for (uint8_t i = 0; i < _count; i++) {
+    if (isSaveable(_entries[i])) need += PestoDashSave::recordSize(saveName(_entries[i]));
+  }
+  uint8_t* buf = (uint8_t*)malloc(need);
+  if (!buf) return STATUS_FAILED;
+  PestoDashSave::Builder b(buf, need);
+  b.begin(programId(), unixTime);
+  for (uint8_t i = 0; i < _count; i++) {
+    const DashEntry& e = _entries[i];
+    if (!isSaveable(e)) continue;
+    uint8_t raw[4];
+    readRaw(e, raw);
+    b.add(saveName(e), e.valueType, raw);
+  }
+  bool ok = b.ok();
+  if (ok) {
+    Preferences prefs;
+    ok = prefs.begin(NVS_NAMESPACE, false) && prefs.putBytes(NVS_KEY, buf, b.length()) == b.length();
+    prefs.end();
+  }
+  free(buf);
+  if (!ok) return STATUS_FAILED;
+  _valuesSource = VALUES_SOURCE_SAVED;
+  _savedTime = unixTime;
+  return STATUS_OK;
+}
+
+// Erases the saved values. What's running right now doesn't change; the next reboot uses
+// the code values.
+uint8_t PestoDash::clearSaved() {
+  Preferences prefs;
+  bool ok = prefs.begin(NVS_NAMESPACE, false);
+  if (ok && prefs.isKey(NVS_KEY)) ok = prefs.remove(NVS_KEY);
+  prefs.end();
+  if (!ok) return STATUS_FAILED;
+  _valuesSource = VALUES_SOURCE_CODE;
+  _savedTime = 0;
+  return STATUS_OK;
 }
 
 void PestoDash::sendAck(uint8_t requestId, uint8_t id, uint8_t status, const uint8_t value[4]) {
@@ -733,7 +845,7 @@ void PestoDash::pumpSchema(uint16_t payload) {
       w.u8(_count);
       w.u32(_schemaHash);
       w.u16(payload);
-      w.u8(0);   // flags: save-to-flash arrives in Phase 3
+      w.u8(HELLO_FLAG_SAVE_SUPPORTED);
       if (!pushOut(true, msg, w.n, _seenEpoch)) return;
       _schemaEntry = 0;
       _schemaPart = 0;
@@ -813,13 +925,18 @@ void PestoDash::collectData(uint32_t now, uint16_t payload) {
   flush();
 }
 
-// STATUS twice a second, and right away when the robot's enabled state changes (§5.6),
-// e.g. the website pressed Enable/Disable or the heartbeat timed out.
+// STATUS twice a second, and right away when the robot's enabled state or values source
+// changes (§5.6), e.g. the website pressed Enable/Disable, the heartbeat timed out, or a
+// SAVE / CLEAR_SAVED just finished.
 void PestoDash::maybeSendStatus(uint32_t now) {
   const bool enabled = PestoLink.isEnabled();
-  if (enabled == _statusEnabledSent && now - _lastStatusMs < STATUS_PERIOD_MS) return;
+  const bool changed = enabled != _statusEnabledSent || _valuesSource != _statusSourceSent ||
+                       _savedTime != _statusTimeSent;
+  if (!changed && now - _lastStatusMs < STATUS_PERIOD_MS) return;
   _lastStatusMs = now;
   _statusEnabledSent = enabled;
+  _statusSourceSent = _valuesSource;
+  _statusTimeSent = _savedTime;
   uint8_t msg[16];
   Writer w(msg, sizeof(msg));
   uint32_t dropped;
@@ -828,8 +945,8 @@ void PestoDash::maybeSendStatus(uint32_t now) {
   portEXIT_CRITICAL(&dashMux);
   w.u8(MSG_STATUS); w.u8(0);
   w.u8(enabled ? 1 : 0);       // the robot's own PestoLink.isEnabled(): the banner shows this
-  w.u8(VALUES_SOURCE_CODE);    // saved values arrive in Phase 3
-  w.u32(0);                    // saved time
+  w.u8(_valuesSource);         // code values, or saved values (and when they were saved)
+  w.u32(_savedTime);
   w.u8(PestoDashLink::heartbeatCounter());   // lets the website measure round-trip delay
   w.u16(dropped > 0xFFFF ? 0xFFFF : dropped);
   w.u16(_updateRate);

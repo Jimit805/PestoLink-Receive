@@ -24,6 +24,7 @@
 #include <Arduino.h>
 #include <initializer_list>
 #include "PestoDashProtocol.h"
+#include "PestoDashApply.h"   // internal: PestoDashApply::Target
 
 #ifndef DASH_MAX_ENTRIES
 #define DASH_MAX_ENTRIES 32   // how many things can be registered
@@ -149,6 +150,12 @@ class PestoDash {
   void pumpSchema(uint16_t payload);
   void collectData(uint32_t now, uint16_t payload);
   void maybeSendStatus(uint32_t now);
+  static PestoDashApply::Target targetOf(const DashEntry& e, bool hasVariable);
+  static const char* saveName(const DashEntry& e);
+  bool isSaveable(const DashEntry& e) const;
+  void loadSaved();
+  uint8_t saveToFlash(uint32_t unixTime);
+  uint8_t clearSaved();
 
   DashEntry _entries[DASH_MAX_ENTRIES];
   uint8_t _count = 0;
@@ -163,6 +170,13 @@ class PestoDash {
   uint32_t _schemaHash = 0;
   uint32_t _lastStatusMs = 0;
   bool _statusEnabledSent = false;   // "enabled" in the last STATUS we queued
+  uint8_t _statusSourceSent = 0;     // ...and its values source and saved time
+  uint32_t _statusTimeSent = 0;
+
+  // Save to flash (PRD §8).
+  bool _savedLoaded = false;         // loadSaved() ran (on the first update())
+  uint8_t _valuesSource = PestoDashProtocol::VALUES_SOURCE_CODE;
+  uint32_t _savedTime = 0;
 
   // Update-rate measurement for STATUS.
   uint32_t _rateWindowStart = 0;
