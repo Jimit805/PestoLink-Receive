@@ -138,6 +138,10 @@ class PestoDash {
  private:
   DashEntry& add(uint8_t kind, uint8_t valueType, DashEntry::PtrType ptrType, const void* ptr, const char* name);
   void readRaw(const DashEntry& e, uint8_t out[4]) const;
+  void writeRaw(DashEntry& e, const uint8_t in[4]);
+  void applySet(uint8_t requestId, uint8_t id, const uint8_t value[4]);
+  void applyPress(uint8_t requestId, uint8_t id);
+  void sendAck(uint8_t requestId, uint8_t id, uint8_t status, const uint8_t value[4]);
   uint16_t encodeBody(const DashEntry& e, uint8_t* out) const;
   uint32_t computeSchemaHash() const;
   void handleIncoming(const uint8_t* data, uint8_t len);

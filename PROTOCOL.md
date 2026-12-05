@@ -242,6 +242,14 @@ Every Dash In message is ≤ 20 bytes.
   Dash Out confirms the robot actually applied the change.
 - **SET value** is in the entry's value type. The robot ignores SETs for non-tunable kinds
   (REJECTED_INVALID).
+  - Numbers (TUNE_NUMBER, F32 or I32) are clamped to min…max → CLAMPED. NaN/∞ → REJECTED_INVALID.
+  - CHOICE: an index outside 0…option count − 1 is REJECTED_INVALID, not clamped.
+  - TOGGLE: byte 0 non-zero = true (same rule as DATA decoding); the robot stores exactly 0/1.
+  - A rejected SET writes nothing; its ACK carries the variable's current value.
+- Every SET / PRESS / SAVE / CLEAR_SAVED gets exactly one ACK. The robot never drops an ACK:
+  if its priority send queue is full, it leaves the remaining commands in its inbox until the
+  next `Dash.update()`.
+- Until save-to-flash exists (HELLO flag bit 0 = 0), SAVE and CLEAR_SAVED get REJECTED_INVALID.
 - **CONTROL** is the enable heartbeat (PRD §7). The robot counts as enabled only if: connected,
   **and** the latest CONTROL has enable = 1, **and** a CONTROL arrived within the last 500 ms.
   Only the exact value `1` means enable; any other value counts as disabled (fail safe).

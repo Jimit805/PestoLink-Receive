@@ -9,6 +9,7 @@
 #include "PestoDash.h"
 #include "PestoDashLink.h"
 #include "PestoDashHeartbeat.h"
+#include "PestoDashApply.h"
 #include "PestoLink-Receive.h"   // PestoLink.isEnabled() for STATUS
 #include <ArduinoBLE.h>
 #include <utility/ATT.h>   // ArduinoBLE internals: per-connection MTU
@@ -537,6 +538,23 @@ void PestoDash::readRaw(const DashEntry& e, uint8_t out[4]) const {
   }
 }
 
+// Stores 4 raw bytes (already validated and clamped) into the registered variable.
+void PestoDash::writeRaw(DashEntry& e, const uint8_t in[4]) {
+  if (!e.ptr) return;
+  float f;
+  int32_t i;
+  memcpy(&f, in, 4);
+  memcpy(&i, in, 4);
+  switch (e.ptrType) {
+    case DashEntry::PT_FLOAT:  *(float*)e.ptr = f; break;
+    case DashEntry::PT_DOUBLE: *(double*)e.ptr = f; break;
+    case DashEntry::PT_INT:    *(int*)e.ptr = (int)i; break;
+    case DashEntry::PT_LONG:   *(long*)e.ptr = (long)i; break;
+    case DashEntry::PT_BOOL:   *(bool*)e.ptr = in[0] != 0; break;
+    default: break;
+  }
+}
+
 // Schema entry body (§5.2). Returns its length; `out` must hold MAX_SCHEMA_BODY bytes.
 uint16_t PestoDash::encodeBody(const DashEntry& e, uint8_t* out) const {
   static const uint8_t zero[4] = {0};
@@ -591,13 +609,15 @@ void PestoDash::update() {
 
   // Apply everything the website sent, in order. Each message carries the connection
   // it arrived on; a different one means we reconnected, so start fresh.
+  // Every command gets an ACK, and ACKs are never dropped: if the priority send queue is
+  // full, leave the rest in the inbox for the next update().
   for (;;) {
     InSlot in;
     uint32_t epoch;
     bool have;
     portENTER_CRITICAL(&dashMux);
     epoch = linkEpoch;
-    have = inbox.pop(in);
+    have = prioQueue.freeSlots() > 0 && inbox.pop(in);
     portEXIT_CRITICAL(&dashMux);
     if (epoch != _seenEpoch) {
       _seenEpoch = epoch;
@@ -633,11 +653,71 @@ void PestoDash::handleIncoming(const uint8_t* d, uint8_t len) {
     case MSG_REQUEST_VALUES:
       for (uint8_t i = 0; i < _count; i++) _entries[i].everSent = false;
       break;
+    case MSG_SET:
+      if (len >= 8) applySet(d[2], d[3], d + 4);
+      break;
+    case MSG_PRESS:
+      if (len >= 4) applyPress(d[2], d[3]);
+      break;
+    case MSG_SAVE:
+    case MSG_CLEAR_SAVED: {
+      // Save-to-flash arrives in Phase 3 (HELLO says it's not supported yet). Answer anyway,
+      // so a website that sends it doesn't wait for a reply that never comes.
+      static const uint8_t zero[4] = {0};
+      if (len >= 3) sendAck(d[2], ROBOT_ENTRY_ID, STATUS_REJECTED_INVALID, zero);
+      break;
+    }
     default:
       // CONTROL never gets here (the Bluetooth task handles it, see onDashInWritten).
-      // SET / PRESS arrive in task 2.3, SAVE / CLEAR_SAVED in Phase 3.
       break;
   }
+}
+
+// SET (§6): check it, clamp it, write the variable, then ACK with what the variable now holds.
+// Runs inside Dash.update(), so the user's variable changes in the loop() task only (PRD L7).
+void PestoDash::applySet(uint8_t requestId, uint8_t id, const uint8_t value[4]) {
+  const bool exists = id < _count;
+  PestoDashApply::Target t = {};
+  if (exists) {
+    const DashEntry& e = _entries[id];
+    t.kind = e.kind;
+    t.valueType = e.valueType;
+    t.flags = e.flags;
+    t.optionCount = e.optionCount;
+    t.hasVariable = e.ptr != nullptr;
+    memcpy(t.minRaw, e.minRaw, 4);
+    memcpy(t.maxRaw, e.maxRaw, 4);
+  }
+  const PestoDashApply::Decision d = PestoDashApply::decideSet(exists, t, value, PestoLink.isEnabled());
+  uint8_t applied[4] = {0};
+  if (exists) {
+    DashEntry& e = _entries[id];
+    if (d.write) writeRaw(e, d.raw);
+    readRaw(e, applied);   // read back: the ACK reports what the variable really holds
+  }
+  sendAck(requestId, id, d.status, applied);
+}
+
+// PRESS (§6): run the button's callback, then ACK.
+void PestoDash::applyPress(uint8_t requestId, uint8_t id) {
+  const bool exists = id < _count;
+  const DashEntry* e = exists ? &_entries[id] : nullptr;
+  const uint8_t status = PestoDashApply::decidePress(exists, e ? e->kind : 0, e ? e->flags : 0,
+                                                     e && e->callback, PestoLink.isEnabled());
+  if (status == STATUS_OK) e->callback();
+  static const uint8_t zero[4] = {0};
+  sendAck(requestId, id, status, zero);
+}
+
+void PestoDash::sendAck(uint8_t requestId, uint8_t id, uint8_t status, const uint8_t value[4]) {
+  uint8_t msg[9];
+  Writer w(msg, sizeof(msg));
+  w.u8(MSG_ACK); w.u8(0);
+  w.u8(requestId);
+  w.u8(id);
+  w.u8(status);
+  w.raw(value, 4);
+  pushOut(true, msg, w.n, _seenEpoch);   // update() made sure there's room
 }
 
 // Queues as much of the schema as fits, leaving room in the priority queue for ACKs.

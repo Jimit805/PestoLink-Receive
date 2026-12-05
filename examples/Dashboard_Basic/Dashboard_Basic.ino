@@ -7,7 +7,9 @@
 // 2. Open pestol.ink in Chrome or Edge, connect to "DashBasic" and turn on Dashboard in Settings.
 // 3. Open the Serial Monitor at 115200 to see link statistics every 2 seconds.
 //
-// The tunables show up but can't be changed yet; that arrives in a later version.
+// The Tuning tab lets you change kP, the auto mode and a toggle from the website, and press a
+// button. Each change is applied inside Dash.update() and confirmed back to the website.
+// "Auto" uses .disabledOnly(): the robot refuses to change it while enabled.
 
 #include <PestoLink-Receive.h>
 
@@ -35,9 +37,9 @@ void setup() {
   Dash.readout("Dash.update() time", &updateMicros, "us").rate(2);
   Dash.indicator("Enabled", &enabled);
 
-  // Tune: shown now, changeable in the next version.
+  // Tune: the website can change these (clamped to min..max on the robot).
   Dash.tune("kP", &kP, 0, 1, 0.001).group("Tuning");
-  Dash.choice("Auto", &autoMode, {"None", "2 Piece", "Center"}).group("Tuning");
+  Dash.choice("Auto", &autoMode, {"None", "2 Piece", "Center"}).group("Tuning").disabledOnly();
   Dash.toggle("Field centric", &fieldCentric).group("Tuning");
   Dash.button("Reset counter", [] { counter = 0; }).group("Tuning");
 }
