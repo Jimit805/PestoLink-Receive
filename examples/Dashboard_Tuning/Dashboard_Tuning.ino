@@ -154,5 +154,13 @@ void loop() {
     Serial.printf("enabled=%d heading=%.1f target=%.1f output=%.2f kP=%.4f kI=%.4f kD=%.4f max=%.2f reverse=%d\n",
                   (int)enabled, headingDeg, targetDeg, turnOutput, Config::turnKp, Config::turnKi, Config::turnKd,
                   Config::maxTurn, (int)Config::reverseTurn);
+    // Bluetooth health: the website says "timeout?" if telemetry gaps reach 1000 ms.
+    PestoDash::Stats st = Dash.takeStats();
+    static uint32_t lastSent = 0;
+    uint32_t sent = Dash.sentCount();
+    Serial.printf("link: dash=%lu msg/s telemetryGapMax=%lu ms radioFull=%lu heartbeatAge=%lu ms\n",
+                  (unsigned long)((sent - lastSent) * 2), (unsigned long)st.telemetryGapMax,
+                  (unsigned long)st.radioFullSkips, (unsigned long)Dash.msSinceHeartbeat());
+    lastSent = sent;
   }
 }

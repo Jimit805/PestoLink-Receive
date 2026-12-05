@@ -303,7 +303,13 @@ void noteWriteMicros(uint32_t us, uint8_t kind, uint8_t len) {
   (void)kind;
   (void)len;
 #endif
+  static uint32_t lastTelemetryMs = 0;
+  const uint32_t now = millis();
   portENTER_CRITICAL(&dashMux);
+  if (kind == 0xF0) {
+    if (lastTelemetryMs != 0 && now - lastTelemetryMs > stats.telemetryGapMax) stats.telemetryGapMax = now - lastTelemetryMs;
+    lastTelemetryMs = now;
+  }
   stats.writes++;
   stats.writeMicrosTotal += us;
   if (us > stats.writeMicrosMax) stats.writeMicrosMax = us;
@@ -990,7 +996,7 @@ void PestoDash::dumpSendLog(Print& out) {
 PestoDash::Stats PestoDash::takeStats() {
   portENTER_CRITICAL(&dashMux);
   Stats out = stats;
-  stats = Stats{0, 0, 0, 0, 0, 0};
+  stats = Stats{};
   portEXIT_CRITICAL(&dashMux);
   return out;
 }

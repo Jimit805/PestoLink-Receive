@@ -34,11 +34,9 @@ void taskUpdatePestoLink(void* pvParameters) {
 
     PestoLink._isConnected = connected;
 
-    // Dashboard: notice connects/disconnects and send queued Dash messages.
-    PestoDashLink::service(central);
-
-    // Telemetry every 200 ms. If the radio is full, try again on the next pass (10 ms)
-    // instead of blocking this task inside ArduinoBLE.
+    // Telemetry every 200 ms, sent BEFORE the dashboard's messages so a busy dashboard
+    // can't starve it (the website shows "timeout?" after 1 s without telemetry). If the
+    // radio is full, try again on the next pass (10 ms) instead of blocking inside ArduinoBLE.
     static uint32_t lastTelemetrySend = 0;
     if (millis() - lastTelemetrySend >= 200 && PestoDashLink::radioHasRoom()) {
       lastTelemetrySend = millis();
@@ -57,6 +55,9 @@ void taskUpdatePestoLink(void* pvParameters) {
       PestoDashLink::noteWriteMicros(micros() - t0, 0xF0, 12);
       PestoDashLink::waitRadioIdle();
     }
+
+    // Dashboard: notice connects/disconnects and send queued Dash messages.
+    PestoDashLink::service(central);
 
     vTaskDelay(pdMS_TO_TICKS(10));
   }

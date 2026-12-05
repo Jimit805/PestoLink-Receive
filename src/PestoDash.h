@@ -119,6 +119,7 @@ class PestoDash {
     uint32_t radioWaitMax;     // longest wait for ArduinoBLE's send stream to empty
     uint32_t radioWaitTimeouts;// waits that gave up after ~20 ms
     uint32_t radioFullSkips;   // passes where sending waited because the radio was full
+    uint32_t telemetryGapMax;  // longest time between two telemetry sends, ms (website: 1000 = "timeout?")
   };
   Stats takeStats();
 
