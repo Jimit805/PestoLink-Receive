@@ -244,6 +244,8 @@ Every Dash In message is ≤ 20 bytes.
   (REJECTED_INVALID).
 - **CONTROL** is the enable heartbeat (PRD §7). The robot counts as enabled only if: connected,
   **and** the latest CONTROL has enable = 1, **and** a CONTROL arrived within the last 500 ms.
+  Only the exact value `1` means enable; any other value counts as disabled (fail safe).
+  Every new connection starts disabled until a CONTROL with enable = 1 arrives.
 
 ### 6.1 Website write queue (implementation rule)
 
@@ -261,6 +263,12 @@ flight fails with "GATT operation already in progress". The existing gamepad wri
 - The Bluetooth task only **copies bytes**: Dash In writes go into a small locked queue,
   and Dash Out messages come from a ring buffer filled by `Dash.update()`.
   User variables are only read and written inside `Dash.update()` (PRD L7).
+- **Exception: CONTROL is recorded by the Bluetooth task the moment it arrives** (enable flag,
+  counter, arrival time; no user variables) and never enters the queue. So `isEnabled()` is
+  right, and the 500 ms timeout is on time, even if `loop()` is slow or never calls
+  `Dash.update()`. (Added in PRD task 2.1; the website's fake robot mirrors it.)
+- STATUS is also sent from `Dash.update()` the moment `isEnabled()` changes, including when
+  the heartbeat times out, not only when a CONTROL arrives.
 - If the Dash Out ring buffer is full, new DATA messages are **dropped** (counted in STATUS
   `dropped`). ACK, STATUS and schema messages are never dropped; the buffer keeps room for them.
 - **At most one STATUS waits to be sent.** A newer STATUS replaces an unsent older one, so on a

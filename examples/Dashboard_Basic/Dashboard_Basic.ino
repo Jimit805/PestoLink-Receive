@@ -16,6 +16,7 @@ float ramp = 0;
 int counter = 0;
 bool blink = false;
 float updateMicros = 0;
+bool enabled = false;   // PestoLink.isEnabled(): the website's Enable button + heartbeat
 
 // Tunables (normally these would live in your Config.h).
 float kP = 0.42f;
@@ -32,6 +33,7 @@ void setup() {
   Dash.indicator("Blink", &blink).group("Signals");
   Dash.readout("Counter", &counter).rate(2);
   Dash.readout("Dash.update() time", &updateMicros, "us").rate(2);
+  Dash.indicator("Enabled", &enabled);
 
   // Tune: shown now, changeable in the next version.
   Dash.tune("kP", &kP, 0, 1, 0.001).group("Tuning");
@@ -46,6 +48,8 @@ void loop() {
   ramp = (now % 4000) / 4000.0f;                // 0 -> 1 every 4 s
   blink = (now / 500) % 2;
   counter = now / 1000;
+  // A real robot would drive while enabled and call NoU3.stopMotors() every loop while not.
+  enabled = PestoLink.isEnabled();
 
   uint32_t t0 = micros();
   Dash.update();                                // call this every loop
@@ -58,9 +62,9 @@ void loop() {
   if (updateMicros > worstMicros) worstMicros = updateMicros;
   if (now - lastPrint >= 2000) {
     PestoDash::Stats st = Dash.takeStats();
-    Serial.printf("[dash] loops/s=%lu payload=%u sent=%lu dropped=%lu update_us_worst=%lu | "
+    Serial.printf("[dash] enabled=%d loops/s=%lu payload=%u sent=%lu dropped=%lu update_us_worst=%lu | "
                   "writes=%lu write_us_max=%lu write_ms_total=%lu radio_wait_us_max=%lu timeouts=%lu\n",
-                  (unsigned long)(loops * 1000 / (now - lastPrint)), Dash.linkPayload(),
+                  (int)enabled, (unsigned long)(loops * 1000 / (now - lastPrint)), Dash.linkPayload(),
                   (unsigned long)Dash.sentCount(), (unsigned long)Dash.droppedCount(),
                   (unsigned long)worstMicros, (unsigned long)st.writes, (unsigned long)st.writeMicrosMax,
                   (unsigned long)(st.writeMicrosTotal / 1000), (unsigned long)st.radioWaitMax,

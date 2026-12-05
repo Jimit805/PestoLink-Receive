@@ -35,6 +35,15 @@ class PestoLinkParser {
     [[deprecated("use isConnected() instead. This function will be removed soon!")]] bool update(){return _isConnected;};
     bool isConnected(){return _isConnected;};
 
+    // Enable/Disable, like FRC's Driver Station. True only while:
+    //   - the website is connected, and
+    //   - its Enable button is on (it starts off on every connection), and
+    //   - its heartbeat arrived within the last 500 ms.
+    // Closing the tab, pressing spacebar, or losing Bluetooth makes this false within 500 ms.
+    // PestoLink never moves or stops motors itself: while this is false, call
+    // NoU3.stopMotors() every loop. Old websites (no dashboard) never enable.
+    bool isEnabled();
+
     float getAxis(uint8_t axis_num);
     uint8_t getRawAxis(uint8_t axis_num);
     bool buttonHeld(uint8_t button_num);

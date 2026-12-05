@@ -98,6 +98,10 @@ bool PestoLinkParser::begin(const char *localName) {
   return true;
 }
 
+bool PestoLinkParser::isEnabled() {
+  return _isConnected && PestoDashLink::heartbeatEnabled();
+}
+
 float PestoLinkParser::getAxis(uint8_t axis_num) {
   float axis_raw = (float) getRawAxis(axis_num);
   return (axis_raw / 127.5) - 1;

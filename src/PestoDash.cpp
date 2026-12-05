@@ -8,6 +8,8 @@
 
 #include "PestoDash.h"
 #include "PestoDashLink.h"
+#include "PestoDashHeartbeat.h"
+#include "PestoLink-Receive.h"   // PestoLink.isEnabled() for STATUS
 #include <ArduinoBLE.h>
 #include <utility/ATT.h>   // ArduinoBLE internals: per-connection MTU
 #include <freertos/FreeRTOS.h>
@@ -105,6 +107,7 @@ Ring<OutSlot, DATA_SLOTS> dataQueue;
 Ring<InSlot, INBOX_SLOTS> inbox;
 OutSlot statusSlot;                 // at most one STATUS waits; newer replaces older (§7)
 bool statusPending = false;
+PestoDashHeartbeat::State heartbeat;   // latest CONTROL (enable heartbeat), set by the BLE task
 uint32_t linkEpoch = 0;             // +1 on every connect / disconnect
 volatile uint16_t linkPayloadBytes = MIN_PAYLOAD;
 volatile uint32_t droppedTotal = 0;
@@ -157,14 +160,23 @@ uint8_t prioFree() {
 }
 
 // Runs in the Bluetooth task when the website writes to Dash In. Only copies bytes.
+//
+// One exception: the CONTROL heartbeat is recorded right here instead of waiting for
+// Dash.update(). It only stores three numbers (no user variables), and it means
+// PestoLink.isEnabled() is correct and times out on time even if loop() is slow or the
+// sketch never calls Dash.update(). It also never takes an inbox slot.
 void onDashInWritten(BLEDevice, BLECharacteristic characteristic) {
   int len = characteristic.valueLength();
   if (len <= 0 || len > DASH_IN_MAX) return;
+  uint8_t data[DASH_IN_MAX];
+  memcpy(data, characteristic.value(), len);
   portENTER_CRITICAL(&dashMux);
-  InSlot* s = inbox.pushSlot();
-  if (s) {
-    s->len = (uint8_t)len;
-    memcpy(s->data, characteristic.value(), len);
+  if (!heartbeat.onMessage(data, (uint8_t)len, millis())) {
+    InSlot* s = inbox.pushSlot();
+    if (s) {
+      s->len = (uint8_t)len;
+      memcpy(s->data, data, len);
+    }
   }
   portEXIT_CRITICAL(&dashMux);
 }
@@ -257,6 +269,22 @@ bool radioHasRoom() {
 
 uint8_t radioMaxPackets() { return HCI.*privateMember(HciMaxTag()); }
 
+bool heartbeatEnabled() {
+  portENTER_CRITICAL(&dashMux);
+  // millis() is read inside the lock, so it can't be older than a heartbeat that the
+  // Bluetooth task records at the same moment.
+  bool on = heartbeat.enabledAt(millis());
+  portEXIT_CRITICAL(&dashMux);
+  return on;
+}
+
+uint8_t heartbeatCounter() {
+  portENTER_CRITICAL(&dashMux);
+  uint8_t c = heartbeat.counter;
+  portEXIT_CRITICAL(&dashMux);
+  return c;
+}
+
 void noteWriteMicros(uint32_t us, uint8_t kind, uint8_t len) {
 #ifdef DASH_DEBUG_SENDLOG
   if (kind) logSend(kind, 0, len, us > 100);
@@ -296,6 +324,7 @@ void service(BLEDevice& central) {
     inbox.clear();
     statusPending = false;
     droppedThisLink = 0;
+    heartbeat.reset();                 // every connection starts disabled
     portEXIT_CRITICAL(&dashMux);
     wasUp = up;
     seq = 0;
@@ -537,6 +566,7 @@ uint32_t PestoDash::computeSchemaHash() const {
 
 void PestoDash::resetLinkState() {
   _active = false;
+  _statusEnabledSent = false;
   _schemaStage = SCHEMA_IDLE;
   for (uint8_t i = 0; i < _count; i++) _entries[i].everSent = false;
 }
@@ -597,7 +627,8 @@ void PestoDash::handleIncoming(const uint8_t* d, uint8_t len) {
       for (uint8_t i = 0; i < _count; i++) _entries[i].everSent = false;
       break;
     default:
-      // SET / PRESS / CONTROL / SAVE / CLEAR_SAVED arrive in Phase 2 and 3.
+      // CONTROL never gets here (the Bluetooth task handles it, see onDashInWritten).
+      // SET / PRESS arrive in task 2.3, SAVE / CLEAR_SAVED in Phase 3.
       break;
   }
 }
@@ -695,9 +726,13 @@ void PestoDash::collectData(uint32_t now, uint16_t payload) {
   flush();
 }
 
+// STATUS twice a second, and right away when the robot's enabled state changes (§5.6),
+// e.g. the website pressed Enable/Disable or the heartbeat timed out.
 void PestoDash::maybeSendStatus(uint32_t now) {
-  if (now - _lastStatusMs < STATUS_PERIOD_MS) return;
+  const bool enabled = PestoLink.isEnabled();
+  if (enabled == _statusEnabledSent && now - _lastStatusMs < STATUS_PERIOD_MS) return;
   _lastStatusMs = now;
+  _statusEnabledSent = enabled;
   uint8_t msg[16];
   Writer w(msg, sizeof(msg));
   uint32_t dropped;
@@ -705,10 +740,10 @@ void PestoDash::maybeSendStatus(uint32_t now) {
   dropped = droppedThisLink;
   portEXIT_CRITICAL(&dashMux);
   w.u8(MSG_STATUS); w.u8(0);
-  w.u8(0);                     // enabled: real value arrives with the heartbeat in task 2.1
+  w.u8(enabled ? 1 : 0);       // the robot's own PestoLink.isEnabled(): the banner shows this
   w.u8(VALUES_SOURCE_CODE);    // saved values arrive in Phase 3
   w.u32(0);                    // saved time
-  w.u8(0);                     // last heartbeat counter (task 2.1)
+  w.u8(PestoDashLink::heartbeatCounter());   // lets the website measure round-trip delay
   w.u16(dropped > 0xFFFF ? 0xFFFF : dropped);
   w.u16(_updateRate);
   portENTER_CRITICAL(&dashMux);

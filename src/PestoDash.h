@@ -157,6 +157,7 @@ class PestoDash {
   uint8_t _schemaPart = 0;
   uint32_t _schemaHash = 0;
   uint32_t _lastStatusMs = 0;
+  bool _statusEnabledSent = false;   // "enabled" in the last STATUS we queued
 
   // Update-rate measurement for STATUS.
   uint32_t _rateWindowStart = 0;

@@ -29,6 +29,13 @@ bool radioHasRoom();
 // ArduinoBLE's limit on packets held by the radio (0 before BLE.begin()). Diagnostics only.
 uint8_t radioMaxPackets();
 
+// The enable heartbeat (PestoDashHeartbeat.h): true while the website's latest CONTROL
+// said "enabled" and arrived at most 500 ms ago. Safe to call from any task.
+bool heartbeatEnabled();
+
+// Counter from the latest CONTROL (echoed in STATUS for round-trip timing).
+uint8_t heartbeatCounter();
+
 // Records how long a BLE write blocked the calling task (for Dash.stats()).
 // `kind` is only used by the diagnostic send log: 0xF0 telemetry, 0xF1 terminal.
 void noteWriteMicros(uint32_t us, uint8_t kind = 0, uint8_t len = 0);
