@@ -50,6 +50,10 @@ class DashEntry {
   DashEntry& label(const char* name);     // change the displayed name
   DashEntry& varName(const char* name);   // C++ name for Config.h export (DASH_TUNE sets this)
   DashEntry& disabledOnly();              // robot refuses changes while enabled
+  // Whole-number readouts only: show text instead of the number, e.g. a state machine:
+  //   Dash.readout("Robot state", &stateIndex).labels({"Teleop", "Auto", "Disabled"});
+  // The value picks the label (0 = first); values without a label show as the number.
+  DashEntry& labels(std::initializer_list<const char*> texts);
 
  private:
   friend class PestoDash;

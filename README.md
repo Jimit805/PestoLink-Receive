@@ -6,7 +6,7 @@ This library is a BLE alternative to [AlfredoConnect-Receive](https://github.com
 
 ### Installation
 
-> **Dashboard beta:** download `PestoLink-Receive-1.14.0-beta.1.zip` from this fork's
+> **Dashboard beta:** download `PestoLink-Receive-1.14.0-beta.2.zip` from this fork's
 > [Releases](https://github.com/Jimit805/PestoLink-Receive/releases) instead of the ZIP in
 > step 2. If you installed PestoLink-Receive from the Library Manager before, remove that copy
 > first (Library Manager → PestoLink-Receive → Remove), so the IDE can't pick the old one.
@@ -102,6 +102,7 @@ Add options after any of them:
 | `.graph("Shooter RPM")` | put this graph on the same plot as another one |
 | `.units("rpm")`, `.label("Shooter kP")` | change the units or the displayed name |
 | `.disabledOnly()` | the robot refuses changes (or button presses) while enabled |
+| `.labels({"Teleop", "Auto"})` | whole-number readouts only: show text instead of the number (value 0 = first label). Good for state machines. |
 
 Limits: 32 items (`#define DASH_MAX_ENTRIES 48` before the include to raise it), names up to
 24 characters, groups 16, units 8. Text you pass must stay alive for the whole program:

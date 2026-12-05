@@ -429,6 +429,17 @@ DashEntry& DashEntry::varName(const char* v) {
   return *this;
 }
 DashEntry& DashEntry::disabledOnly() { flags |= FLAG_DISABLED_ONLY; return *this; }
+DashEntry& DashEntry::labels(std::initializer_list<const char*> texts) {
+  // Readouts of int/long only (PROTOCOL.md: options on a READOUT are labels). Anything else
+  // keeps its options untouched, so a dropdown's options can't be replaced by mistake.
+  if (kind != KIND_READOUT || valueType != VT_I32) return *this;
+  optionCount = 0;
+  for (const char* t : texts) {
+    if (optionCount >= MAX_OPTIONS) break;
+    options[optionCount++] = t ? t : "";
+  }
+  return *this;
+}
 
 // ---------------------------------------------------------------------------
 // PestoDash: registration

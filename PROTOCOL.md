@@ -132,8 +132,13 @@ Parts of one entry are sent in order, with nothing else in between. The website 
 | group | string | tab name, ≤ 16 bytes. Empty = "Other" tab |
 | graph | string | graph name, ≤ 24 bytes. GRAPH entries with the same graph name share one graph. Empty = the entry's own name, so another entry can join its plot with `.graph("<that name>")` |
 | var name | string | C++ name from `DASH_TUNE`, e.g. `Config::shooterKp`, ≤ 40 bytes. Empty = not exportable |
-| option count | u8 | dropdowns only, ≤ 8; otherwise 0 |
+| option count | u8 | ≤ 8. Dropdowns (CHOICE): the options. Whole-number READOUTs (I32): optional labels. Otherwise 0 |
 | options | string × count | each ≤ 16 bytes |
+
+**Readout labels** (added after 1.0, still version 1): a READOUT with value type I32 may carry
+options. The website then shows `options[value]` instead of the number (values outside the list
+show as the number). A website that predates this still decodes the entry and simply shows the
+number, so no version bump was needed. Any other kind with options (except CHOICE) is invalid.
 
 Body size is 21 bytes fixed (kind 1 + type 1 + flags 1 + rate 2 + four values 16) plus strings.
 The worst case (every string at its limit, 8 options) is
