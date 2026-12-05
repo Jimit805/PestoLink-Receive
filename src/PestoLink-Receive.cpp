@@ -37,8 +37,10 @@ void taskUpdatePestoLink(void* pvParameters) {
     // Dashboard: notice connects/disconnects and send queued Dash messages.
     PestoDashLink::service(central);
 
+    // Telemetry every 200 ms. If the radio is full, try again on the next pass (10 ms)
+    // instead of blocking this task inside ArduinoBLE.
     static uint32_t lastTelemetrySend = 0;
-    if (millis() - lastTelemetrySend >= 200) {
+    if (millis() - lastTelemetrySend >= 200 && PestoDashLink::radioHasRoom()) {
       lastTelemetrySend = millis();
 
       uint8_t telemetryData[12];
@@ -52,7 +54,7 @@ void taskUpdatePestoLink(void* pvParameters) {
       PestoDashLink::waitRadioIdle();
       uint32_t t0 = micros();
       CharacteristicTelemetry.writeValue(telemetryData, 12, false);
-      PestoDashLink::noteWriteMicros(micros() - t0);
+      PestoDashLink::noteWriteMicros(micros() - t0, 0xF0, 12);
       PestoDashLink::waitRadioIdle();
     }
 
@@ -173,6 +175,7 @@ void PestoLinkParser::clearTerminal() {
 
   PestoDashLink::waitRadioIdle();
   CharacteristicTerminal.writeValue(result, TERMINAL_RESULT_LENGTH, false);
+  PestoDashLink::noteWriteMicros(0, 0xF1, TERMINAL_RESULT_LENGTH);
   PestoDashLink::waitRadioIdle();
   _lastTerminalMs = millis();
 }
@@ -193,6 +196,7 @@ void PestoLinkParser::printTerminal(const char *text) {
 
   PestoDashLink::waitRadioIdle();
   CharacteristicTerminal.writeValue(result, TERMINAL_RESULT_LENGTH, false);
+  PestoDashLink::noteWriteMicros(0, 0xF1, TERMINAL_RESULT_LENGTH);
   PestoDashLink::waitRadioIdle();
   _lastTerminalMs = millis();
 }

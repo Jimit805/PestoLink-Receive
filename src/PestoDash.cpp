@@ -13,9 +13,32 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/stream_buffer.h>
 
+#include <utility/HCI.h>   // ArduinoBLE internals: radio packet credits
+
 // ArduinoBLE's ESP32 send stream (utility/HCIVirtualTransport.cpp). Weak, so this still
 // links on boards/versions where it doesn't exist (its address is then null).
 extern StreamBufferHandle_t send_buffer __attribute__((weak));
+
+// ---------------------------------------------------------------------------
+// Reading ArduinoBLE's private packet-credit counters.
+//
+// HCIClass::sendAclPkt() spins (without yielding) while the radio holds `_maxPkt`
+// packets, until the radio reports some as sent. Measured on a NoU3 with Chrome on
+// Windows: single writes blocked for 100-200 ms, starving loop() (same core, lower
+// priority). ArduinoBLE has no public getter, so we read the two counters with the
+// standard "explicit instantiation ignores access checks" idiom ([temp.explicit]/12),
+// and simply don't send when the radio is full; the next pass (10 ms later) retries.
+// ---------------------------------------------------------------------------
+namespace {
+template <typename Tag, typename Tag::type Member>
+struct PrivateAccess {
+  friend typename Tag::type privateMember(Tag) { return Member; }
+};
+struct HciPendingTag { typedef uint8_t HCIClass::*type; friend type privateMember(HciPendingTag); };
+struct HciMaxTag { typedef uint8_t HCIClass::*type; friend type privateMember(HciMaxTag); };
+template struct PrivateAccess<HciPendingTag, &HCIClass::_pendingPkt>;
+template struct PrivateAccess<HciMaxTag, &HCIClass::_maxPkt>;
+}  // namespace
 
 using namespace PestoDashProtocol;
 
@@ -24,7 +47,11 @@ using namespace PestoDashProtocol;
                                    // lengths in one byte, so this must stay <= 248.
 #endif
 #ifndef DASH_MAX_MSGS_PER_SEC
-#define DASH_MAX_MSGS_PER_SEC 60   // Dash Out bandwidth cap (PRD L5). Tuned in task 1.3.
+// Default Dash Out bandwidth cap (PRD L5); change it with Dash.setMaxMessagesPerSecond().
+// Measured on a NoU3 with Chrome on Windows (PRD 1.3): the link tops out near 155
+// messages/s; 100 leaves room for gamepad, telemetry and command replies. Typical
+// dashboards use 25-30/s.
+#define DASH_MAX_MSGS_PER_SEC 100
 #endif
 
 static constexpr uint8_t PRIO_SLOTS = 16;       // HELLO / SCHEMA / ACK: never dropped
@@ -83,7 +110,20 @@ volatile uint16_t linkPayloadBytes = MIN_PAYLOAD;
 volatile uint32_t droppedTotal = 0;
 volatile uint32_t sentTotal = 0;
 uint32_t droppedThisLink = 0;
-PestoDash::Stats stats = {0, 0, 0, 0, 0};   // guarded by dashMux
+PestoDash::Stats stats = {0, 0, 0, 0, 0, 0};   // guarded by dashMux
+volatile uint16_t maxMsgsPerSec = DASH_MAX_MSGS_PER_SEC;
+
+#ifdef DASH_DEBUG_SENDLOG
+// Diagnostic ring of recent sends (written by the BLE task and the loop task).
+struct SendRecord { uint32_t us; uint8_t kind; uint8_t seq; uint8_t len; uint8_t waitedOver100us; };
+SendRecord sendLog[256];
+uint8_t sendLogHead = 0;
+void logSend(uint8_t kind, uint8_t seq, uint8_t len, bool slowWait) {
+  portENTER_CRITICAL(&dashMux);
+  sendLog[sendLogHead++] = SendRecord{micros(), kind, seq, len, (uint8_t)slowWait};
+  portEXIT_CRITICAL(&dashMux);
+}
+#endif
 
 BLECharacteristic CharacteristicDashOut(UUID_DASH_OUT, BLERead | BLENotify, DASH_MAX_PAYLOAD, false);
 BLECharacteristic CharacteristicDashIn(UUID_DASH_IN, BLEWrite | BLEWriteWithoutResponse, DASH_IN_MAX, false);
@@ -208,7 +248,22 @@ void waitRadioIdle() {
   portEXIT_CRITICAL(&dashMux);
 }
 
-void noteWriteMicros(uint32_t us) {
+bool radioHasRoom() {
+  const uint8_t pending = HCI.*privateMember(HciPendingTag());
+  const uint8_t maxPkt = HCI.*privateMember(HciMaxTag());
+  if (maxPkt == 0) return true;   // not initialised yet: behave like before
+  return pending < maxPkt;
+}
+
+uint8_t radioMaxPackets() { return HCI.*privateMember(HciMaxTag()); }
+
+void noteWriteMicros(uint32_t us, uint8_t kind, uint8_t len) {
+#ifdef DASH_DEBUG_SENDLOG
+  if (kind) logSend(kind, 0, len, us > 100);
+#else
+  (void)kind;
+  (void)len;
+#endif
   portENTER_CRITICAL(&dashMux);
   stats.writes++;
   stats.writeMicrosTotal += us;
@@ -261,13 +316,22 @@ void service(BLEDevice& central) {
     linkPayloadBytes = payload;
   }
 
-  // Token bucket: refills at DASH_MAX_MSGS_PER_SEC, each notification costs one token.
-  const float burst = DASH_MAX_MSGS_PER_SEC / 10.0f > 1 ? DASH_MAX_MSGS_PER_SEC / 10.0f : 1;
-  tokens += dt * (DASH_MAX_MSGS_PER_SEC / 1000.0f);
+  // Token bucket: refills at the cap rate, each notification costs one token.
+  const float rate = maxMsgsPerSec;
+  const float burst = rate / 10.0f > 1 ? rate / 10.0f : 1;
+  tokens += dt * (rate / 1000.0f);
   if (tokens > burst) tokens = burst;
 
   OutSlot msg;
   while (tokens >= 1) {
+    // Radio full: sending now would spin inside ArduinoBLE. Leave it queued for the
+    // next pass, after poll() has processed the radio's "packets sent" events.
+    if (!radioHasRoom()) {
+      portENTER_CRITICAL(&dashMux);
+      stats.radioFullSkips++;
+      portEXIT_CRITICAL(&dashMux);
+      break;
+    }
     bool have = false;
     portENTER_CRITICAL(&dashMux);
     if (prioQueue.pop(msg)) {
@@ -288,6 +352,9 @@ void service(BLEDevice& central) {
     uint32_t t0 = micros();
     CharacteristicDashOut.writeValue(msg.data, msg.len, false);
     noteWriteMicros(micros() - t0);
+#ifdef DASH_DEBUG_SENDLOG
+    logSend(msg.data[0], msg.data[1], msg.len, micros() - t0 > 100);
+#endif
     waitRadioIdle();
     sentTotal = sentTotal + 1;
     tokens -= 1;
@@ -657,10 +724,33 @@ uint16_t PestoDash::linkPayload() const { return linkPayloadBytes; }
 uint32_t PestoDash::droppedCount() const { return droppedTotal; }
 uint32_t PestoDash::sentCount() const { return sentTotal; }
 
+void PestoDash::setMaxMessagesPerSecond(uint16_t perSecond) {
+  maxMsgsPerSec = perSecond < 1 ? 1 : perSecond;
+}
+
+uint16_t PestoDash::maxMessagesPerSecond() const { return maxMsgsPerSec; }
+
+#ifdef DASH_DEBUG_SENDLOG
+void PestoDash::dumpSendLog(Print& out) {
+  SendRecord copy[256];
+  uint8_t head;
+  portENTER_CRITICAL(&dashMux);
+  memcpy(copy, sendLog, sizeof(copy));
+  head = sendLogHead;
+  portEXIT_CRITICAL(&dashMux);
+  out.println("[sendlog] us kind seq len slow");
+  for (int i = 0; i < 256; i++) {
+    const SendRecord& r = copy[(uint8_t)(head + i)];
+    if (!r.us) continue;
+    out.printf("[sendlog] %lu %02X %u %u %u\n", (unsigned long)r.us, r.kind, r.seq, r.len, r.waitedOver100us);
+  }
+}
+#endif
+
 PestoDash::Stats PestoDash::takeStats() {
   portENTER_CRITICAL(&dashMux);
   Stats out = stats;
-  stats = Stats{0, 0, 0, 0, 0};
+  stats = Stats{0, 0, 0, 0, 0, 0};
   portEXIT_CRITICAL(&dashMux);
   return out;
 }

@@ -116,8 +116,19 @@ class PestoDash {
     uint32_t writeMicrosTotal; // total time spent inside writes
     uint32_t radioWaitMax;     // longest wait for ArduinoBLE's send stream to empty
     uint32_t radioWaitTimeouts;// waits that gave up after ~20 ms
+    uint32_t radioFullSkips;   // passes where sending waited because the radio was full
   };
   Stats takeStats();
+
+  // Bandwidth cap for Dash messages (PRD L5). Set in robot code only, e.g. in setup().
+  void setMaxMessagesPerSecond(uint16_t perSecond);
+  uint16_t maxMessagesPerSecond() const;
+
+#ifdef DASH_DEBUG_SENDLOG
+  // Diagnostic builds only (-DDASH_DEBUG_SENDLOG): prints the last 256 BLE sends
+  // (Dash messages with their seq, plus telemetry/terminal writes) to `out`.
+  void dumpSendLog(Print& out);
+#endif
   uint8_t entryCount() const { return _count; }
 
   // Used by DASH_TUNE: "Config::shooterKp" -> "shooterKp".

@@ -21,7 +21,16 @@ void service(BLEDevice& central);
 // Waits at most ~20 ms. Does nothing on boards where that stream doesn't exist.
 void waitRadioIdle();
 
+// True if the radio can take another packet right now. If false, a BLE write would spin
+// inside ArduinoBLE until the radio frees a slot (measured: up to 200 ms). Check first and
+// try again on a later pass instead.
+bool radioHasRoom();
+
+// ArduinoBLE's limit on packets held by the radio (0 before BLE.begin()). Diagnostics only.
+uint8_t radioMaxPackets();
+
 // Records how long a BLE write blocked the calling task (for Dash.stats()).
-void noteWriteMicros(uint32_t us);
+// `kind` is only used by the diagnostic send log: 0xF0 telemetry, 0xF1 terminal.
+void noteWriteMicros(uint32_t us, uint8_t kind = 0, uint8_t len = 0);
 
 }  // namespace PestoDashLink
