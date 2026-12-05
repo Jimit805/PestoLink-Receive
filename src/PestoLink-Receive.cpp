@@ -1,6 +1,7 @@
 // Implementation of PestoLink-Receive. See PestoLink-Receive.h for the interface.
 
 #include "PestoLink-Receive.h"
+#include "PestoDashLink.h"
 
 // Keep the ESP32's Bluetooth memory. At boot, the ESP32 Arduino core frees the Bluetooth
 // memory (~36 KB) unless some library says it uses BLE; after that, BLE.begin() can't work.
@@ -33,6 +34,9 @@ void taskUpdatePestoLink(void* pvParameters) {
 
     PestoLink._isConnected = connected;
 
+    // Dashboard: notice connects/disconnects and send queued Dash messages.
+    PestoDashLink::service(central);
+
     static uint32_t lastTelemetrySend = 0;
     if (millis() - lastTelemetrySend >= 200) {
       lastTelemetrySend = millis();
@@ -45,7 +49,11 @@ void taskUpdatePestoLink(void* pvParameters) {
       }
       portEXIT_CRITICAL(&telemetryMux);
 
+      PestoDashLink::waitRadioIdle();
+      uint32_t t0 = micros();
       CharacteristicTelemetry.writeValue(telemetryData, 12, false);
+      PestoDashLink::noteWriteMicros(micros() - t0);
+      PestoDashLink::waitRadioIdle();
     }
 
     vTaskDelay(pdMS_TO_TICKS(10));
@@ -74,6 +82,7 @@ bool PestoLinkParser::begin(const char *localName) {
   ServicePestoBle.addCharacteristic(CharacteristicGamepad);
   ServicePestoBle.addCharacteristic(CharacteristicTelemetry);
   ServicePestoBle.addCharacteristic(CharacteristicTerminal);
+  PestoDashLink::addCharacteristics(ServicePestoBle);   // Dash Out / Dash In
   BLE.addService(ServicePestoBle);
 
   int8_t emptyGamepad[] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
@@ -162,7 +171,9 @@ void PestoLinkParser::clearTerminal() {
   memset(result, 0, sizeof(result));
   result[0] = 2;
 
+  PestoDashLink::waitRadioIdle();
   CharacteristicTerminal.writeValue(result, TERMINAL_RESULT_LENGTH, false);
+  PestoDashLink::waitRadioIdle();
   _lastTerminalMs = millis();
 }
 
@@ -180,7 +191,9 @@ void PestoLinkParser::printTerminal(const char *text) {
     index++;
   }
 
+  PestoDashLink::waitRadioIdle();
   CharacteristicTerminal.writeValue(result, TERMINAL_RESULT_LENGTH, false);
+  PestoDashLink::waitRadioIdle();
   _lastTerminalMs = millis();
 }
 

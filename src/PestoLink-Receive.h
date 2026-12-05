@@ -10,6 +10,7 @@
 #include <inttypes.h>
 #include <ArduinoBLE.h>
 #include "Keys.h"
+#include "PestoDash.h"   // the dashboard: Dash.graph(...), Dash.update(), ...
 
 #define TERMINAL_CHAR_LENGTH 64
 #define TERMINAL_CTRL_LENGTH 1

@@ -1,0 +1,73 @@
+// Dashboard_Basic: shows values on the PestoLink dashboard.
+//
+// No motors or sensors needed. It makes up some signals (a sine wave, a ramp, a
+// counter, a blinking light) and registers them with Dash, plus a few tunables.
+//
+// 1. Upload this sketch.
+// 2. Open pestol.ink in Chrome or Edge, connect to "DashBasic" and turn on Dashboard in Settings.
+// 3. Open the Serial Monitor at 115200 to see link statistics every 2 seconds.
+//
+// The tunables show up but can't be changed yet; that arrives in a later version.
+
+#include <PestoLink-Receive.h>
+
+float sine = 0;
+float ramp = 0;
+int counter = 0;
+bool blink = false;
+float updateMicros = 0;
+
+// Tunables (normally these would live in your Config.h).
+float kP = 0.42f;
+int autoMode = 0;
+bool fieldCentric = true;
+
+void setup() {
+  Serial.begin(115200);
+  PestoLink.begin("DashBasic");
+
+  // Watch: name, pointer to the variable, units. Then optional settings.
+  Dash.graph("Sine", &sine).rate(20).group("Signals");
+  Dash.graph("Ramp", &ramp).rate(5).group("Signals").graph("Sine");   // same plot as Sine
+  Dash.indicator("Blink", &blink).group("Signals");
+  Dash.readout("Counter", &counter).rate(2);
+  Dash.readout("Dash.update() time", &updateMicros, "us").rate(2);
+
+  // Tune: shown now, changeable in the next version.
+  Dash.tune("kP", &kP, 0, 1, 0.001).group("Tuning");
+  Dash.choice("Auto", &autoMode, {"None", "2 Piece", "Center"}).group("Tuning");
+  Dash.toggle("Field centric", &fieldCentric).group("Tuning");
+  Dash.button("Reset counter", [] { counter = 0; }).group("Tuning");
+}
+
+void loop() {
+  uint32_t now = millis();
+  sine = sinf(2 * PI * now / 1000.0f);          // 1 Hz
+  ramp = (now % 4000) / 4000.0f;                // 0 -> 1 every 4 s
+  blink = (now / 500) % 2;
+  counter = now / 1000;
+
+  uint32_t t0 = micros();
+  Dash.update();                                // call this every loop
+  updateMicros = micros() - t0;
+
+  static uint32_t lastPrint = 0;
+  static uint32_t worstMicros = 0;
+  static uint32_t loops = 0;
+  loops++;
+  if (updateMicros > worstMicros) worstMicros = updateMicros;
+  if (now - lastPrint >= 2000) {
+    PestoDash::Stats st = Dash.takeStats();
+    Serial.printf("[dash] loops/s=%lu payload=%u sent=%lu dropped=%lu update_us_worst=%lu | "
+                  "writes=%lu write_us_max=%lu write_ms_total=%lu radio_wait_us_max=%lu timeouts=%lu\n",
+                  (unsigned long)(loops * 1000 / (now - lastPrint)), Dash.linkPayload(),
+                  (unsigned long)Dash.sentCount(), (unsigned long)Dash.droppedCount(),
+                  (unsigned long)worstMicros, (unsigned long)st.writes, (unsigned long)st.writeMicrosMax,
+                  (unsigned long)(st.writeMicrosTotal / 1000), (unsigned long)st.radioWaitMax,
+                  (unsigned long)st.radioWaitTimeouts);
+    lastPrint = now;
+    loops = 0;
+    worstMicros = 0;
+  }
+  delay(5);
+}
