@@ -68,6 +68,16 @@ void loop() {
   Dash.update();                                // call this every loop
   updateMicros = micros() - t0;
 
+  // Saved values: loaded at startup, saved or cleared from the website. Logged with how long
+  // that Dash.update() took (writing flash pauses the loop briefly).
+  static int lastSaved = -1;
+  if ((int)Dash.usingSavedValues() != lastSaved) {
+    lastSaved = Dash.usingSavedValues();
+    Serial.printf("[dash] %lu ms: values = %s (kP=%.3f auto=%d fieldCentric=%d), update took %lu us\n",
+                  (unsigned long)now, lastSaved ? "SAVED" : "CODE", kP, autoMode, (int)fieldCentric,
+                  (unsigned long)updateMicros);
+  }
+
   // Log every change the website makes, the moment Dash.update() applies it.
   static float lastKP = kP;
   static int lastAuto = autoMode;

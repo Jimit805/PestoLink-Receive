@@ -133,6 +133,10 @@ class PestoDash {
 #endif
   uint8_t entryCount() const { return _count; }
 
+  // True when the tunables hold saved values: loaded at startup (saved by this same program)
+  // or just saved from the website. False after "Clear saved" or when running code values.
+  bool usingSavedValues() const { return _valuesSource == PestoDashProtocol::VALUES_SOURCE_SAVED; }
+
   // Used by DASH_TUNE: "Config::shooterKp" -> "shooterKp".
   static const char* shortName(const char* fullName);
 
