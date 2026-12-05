@@ -263,6 +263,8 @@ flight fails with "GATT operation already in progress". The existing gamepad wri
   User variables are only read and written inside `Dash.update()` (PRD L7).
 - If the Dash Out ring buffer is full, new DATA messages are **dropped** (counted in STATUS
   `dropped`). ACK, STATUS and schema messages are never dropped; the buffer keeps room for them.
+- **At most one STATUS waits to be sent.** A newer STATUS replaces an unsent older one, so on a
+  slow link STATUS can't pile up and delay ACKs. (Found with the fake robot at 5 messages/s.)
 - Total Dash Out traffic is capped (PRD L5). The cap value is set in task 1.3.
 
 ## 8. Example bytes
