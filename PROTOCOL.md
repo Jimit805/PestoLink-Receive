@@ -130,7 +130,7 @@ Parts of one entry are sent in order, with nothing else in between. The website 
 | name | string | shown on the widget, ≤ 24 bytes |
 | units | string | ≤ 8 bytes, may be empty |
 | group | string | tab name, ≤ 16 bytes. Empty = "Other" tab |
-| graph | string | graph name, ≤ 24 bytes. GRAPH entries with the same graph name share one graph. Empty = own graph named after the entry |
+| graph | string | graph name, ≤ 24 bytes. GRAPH entries with the same graph name share one graph. Empty = the entry's own name, so another entry can join its plot with `.graph("<that name>")` |
 | var name | string | C++ name from `DASH_TUNE`, e.g. `Config::shooterKp`, ≤ 40 bytes. Empty = not exportable |
 | option count | u8 | dropdowns only, ≤ 8; otherwise 0 |
 | options | string × count | each ≤ 16 bytes |
