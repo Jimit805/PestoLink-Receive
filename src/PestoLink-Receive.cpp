@@ -1,7 +1,17 @@
 // Implementation of PestoLink-Receive. See PestoLink-Receive.h for the interface.
 
 #include "PestoLink-Receive.h"
-#if __has_include("esp32-hal-bt-mem.h")
+
+// Keep the ESP32's Bluetooth memory. At boot, the ESP32 Arduino core frees the Bluetooth
+// memory (~36 KB) unless some library says it uses BLE; after that, BLE.begin() can't work.
+// ArduinoBLE doesn't say so itself, so PestoLink does. The header that sets this flag was
+// renamed between core versions:
+//   - core 3.x: esp32-hal-bt-mem.h (just includes esp32-hal-alloc-ble-mem.h)
+//   - core 4.x: esp32-hal-bt-mem.h was removed; only esp32-hal-alloc-ble-mem.h remains
+// The header can be included from many files safely (it only sets a flag at startup).
+#if __has_include("esp32-hal-alloc-ble-mem.h")
+#include "esp32-hal-alloc-ble-mem.h"
+#elif __has_include("esp32-hal-bt-mem.h")
 #include "esp32-hal-bt-mem.h"
 #endif
 
