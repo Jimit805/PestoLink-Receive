@@ -1,15 +1,18 @@
-// Dashboard_Basic: shows values on the PestoLink dashboard.
+// Dashboard_Basic: your first PestoLink dashboard.
 //
-// No motors or sensors needed. It makes up some signals (a sine wave, a ramp, a
-// counter, a blinking light) and registers them with Dash, plus a few tunables.
+// No motors or sensors needed. It makes up some signals (a sine wave, a ramp, a counter,
+// a blinking light), shows them on the dashboard, and adds a few values you can change.
 //
-// 1. Upload this sketch.
-// 2. Open pestol.ink in Chrome or Edge, connect to "DashBasic" and turn on Dashboard in Settings.
-// 3. Open the Serial Monitor at 115200 to see link statistics every 2 seconds.
+// 1. Upload this sketch to any ESP32 (a NoU3 works).
+// 2. Open the dashboard website in Chrome or Edge (see the library README), turn on
+//    ⚙ → Dashboard (desktop), and connect to "DashBasic".
+// 3. Click the "Tuning" group: change kP and press ✓ (or Enter), pick an Auto mode, flip the
+//    toggle, press "Reset counter". Each change is applied inside Dash.update() and the
+//    robot confirms it. "Auto" uses .disabledOnly(): the robot refuses it while enabled.
+// 4. Press ENABLE / spacebar and watch the "Enabled" light follow PestoLink.isEnabled().
+// 5. "Save to robot", unplug and replug: the saved values come back (badge says Saved).
 //
-// The Tuning tab lets you change kP, the auto mode and a toggle from the website, and press a
-// button. Each change is applied inside Dash.update() and confirmed back to the website.
-// "Auto" uses .disabledOnly(): the robot refuses to change it while enabled.
+// The Serial Monitor (115200) shows link statistics every 2 seconds.
 
 #include <PestoLink-Receive.h>
 

@@ -10,12 +10,18 @@
  *   - The robot only moves while the website says ENABLED. Spacebar disables.
  *
  * How to tune (robot on the floor with room to turn, or wheels off the ground):
- *   1. Connect at pestol.ink, open the dashboard, go to the "Turn PID" tab, press ENABLE.
+ *   1. Connect with the dashboard website (see the library README), click the "Turn PID"
+ *      group, press ENABLE.
  *   2. Press "Turn +". The robot should turn toward the yellow Target line.
  *      If it turns the WRONG way: disable, flip "reverseTurn", enable again.
  *   3. Raise turnKp until it gets there quickly and wobbles a little, then add turnKd
  *      until the wobble stops. Add a small turnKi only if it stops short of the target.
  *   Each change is sent only when you press its confirm button (or Enter).
+ *   4. Happy with it? "Save to robot" keeps the values through power cycles, and
+ *      "Config.h ⬇" downloads a Config.h with them: replace this sketch's Config.h with it
+ *      and upload, so the tuned values become the code values.
+ *
+ * The Serial Monitor (115200) prints the PID values and Bluetooth health twice a second.
  */
 
 #include <PestoLink-Receive.h>

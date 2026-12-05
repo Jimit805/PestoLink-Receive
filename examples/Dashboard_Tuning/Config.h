@@ -1,8 +1,8 @@
 #pragma once
 
 // Every value you might want to tune lives here, and nothing else (pin numbers and
-// fixed constants belong in a separate Constants.h). Later, the dashboard will be able
-// to download a new copy of this file with the values you tuned.
+// fixed constants belong in a separate Constants.h). The dashboard's "Config.h ⬇" button
+// downloads a new copy of this file with the values you tuned.
 //
 // "inline" lets this file be included from more than one .cpp file.
 
